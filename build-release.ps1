@@ -20,6 +20,8 @@ if(-not $InnoCompiler){
 if(-not $InnoCompiler){throw 'Inno Setup compiler not found. Install Inno Setup 6 or 7, or provide -InnoCompiler.'}
 & dotnet run --project (Join-Path $root 'DocumentFinder.Tests') -c Release
 if($LASTEXITCODE -ne 0){throw 'Core/update tests failed.'}
+& dotnet run --project (Join-Path $root 'DocumentFinder.Microsoft.Tests') -c Release
+if($LASTEXITCODE -ne 0){throw 'Microsoft authentication/search checks failed.'}
 & dotnet publish (Join-Path $root 'DocumentFinder.App') -c Release -r win-x64 -o $publish --nologo "-p:Version=$Version" '-p:DebugType=None' '-p:DebugSymbols=false'
 if($LASTEXITCODE -ne 0){throw 'Application publish failed.'}
 & python (Join-Path $root 'tools\prepare_filee.py') --publish-dir $publish

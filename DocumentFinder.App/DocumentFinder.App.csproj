@@ -11,5 +11,7 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../DocumentFinder.Core/DocumentFinder.Core.csproj" /></ItemGroup>
   <ItemGroup><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Microsoft.Identity.Client" Version="4.93.0" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="DocumentFinder.Microsoft.Tests" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../assets/modufind.ico" LogicalName="ModuFind.Icon" /></ItemGroup>
 </Project>

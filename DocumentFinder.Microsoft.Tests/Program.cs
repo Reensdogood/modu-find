@@ -1,0 +1,93 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Security.Cryptography;
+using DocumentFinder.Core;
+using DocumentFinder.App;
+
+internal static class Checks
+{
+    static int checks;
+    static void Check(bool pass,string description){if(!pass)throw new Exception("FAIL: "+description);Console.WriteLine("PASS: "+description);checks++;}
+    static HttpResponseMessage Json(object o)=>new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(o))};
+    static object Hit(string id="file1",string url="https://tenant.sharepoint.com/sites/project/Shared%20Documents/General/설계.docx",string summary="<c0>관악</c0> FP 설계 근거")=>new{hitId=id,summary,resource=new{id,name="설계.docx",webUrl=url,size=42,lastModifiedDateTime="2026-12-10T03:00:00Z",parentReference=new{driveId="drive1"}}};
+    static HttpResponseMessage Page(object[] hits,bool more=false,int total=1)=>Json(new{value=new[]{new{hitsContainers=new[]{new{hits,moreResultsAvailable=more,total}}}}});
+    [STAThread]
+    static int Main()
+    {
+        try{Run().GetAwaiter().GetResult();Console.WriteLine($"All {checks} Microsoft integration checks passed.");return 0;}
+        catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+    }
+    static async Task Run()
+    {
+        var work=Path.Combine(Path.GetTempPath(),"ModuFind-Microsoft-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);Environment.SetEnvironmentVariable("DOCUMENT_FINDER_DATA",work);
+        var options=new SharePointSearchOptions("관악 \"SW FP\"", "엑셀",true,true,"https://tenant.sharepoint.com/sites/project",100);
+        var query=SharePointSearchClient.BuildQuery(options);
+        Check(query.Contains("filename:\"관악\" AND filename:\"sw fp\"")&&query.Contains("filetype:xlsx")&&query.Contains("path:\"https://tenant.sharepoint.com/sites/project\""),"keyword phrases, filename filter, file type and site scope compose without losing words");
+        Check(SharePointSearchClient.BuildQuery(new("filename:* OR secret")).Contains("\"filename:*\" AND \"or\" AND \"secret\""),"user text cannot insert unquoted KQL operators");
+        foreach(var bad in new[]{"https://tenant.sharepoint.com.evil.test/a","http://tenant.sharepoint.com/a","https://user@tenant.sharepoint.com/a","https://tenant.sharepoint.com:8443/a","file:///C:/private.txt","https://tenant.sharepoint.com/sites/a?token=secret"})
+        {var rejected=false;try{SharePointSearchClient.ValidateSiteUrl(bad);}catch(ArgumentException){rejected=true;}Check(rejected,"invalid site scope rejected: "+new Uri(bad).Scheme+" / "+new Uri(bad).Host);}
+        var calls=0;
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("not-to-log"),new Fake(async(r,t)=>
+        {
+            Check(r.RequestUri!.AbsoluteUri=="https://graph.microsoft.com/v1.0/search/query"&&r.Headers.Authorization?.Parameter=="not-to-log","search sends delegated token only to fixed Microsoft Graph endpoint");
+            using var body=JsonDocument.Parse(await r.Content!.ReadAsStringAsync(t));var request=body.RootElement.GetProperty("requests")[0];
+            Check(request.GetProperty("entityTypes")[0].GetString()=="driveItem"&&request.GetProperty("sortProperties")[0].GetProperty("isDescending").GetBoolean(),"files-only search and newest-first are requested on Microsoft server");
+            var offset=request.GetProperty("from").GetInt32();calls++;
+            return offset==0?Page([Hit(),Hit("malicious","https://evil.test/trap")],true,3):Page([Hit(),Hit("file2","https://tenant-my.sharepoint.com/personal/user/ChatFiles/회의.pdf")],false,3);
+        })))
+        {
+            var result=await client.SearchAsync(options with{SiteUrl=""});Check(calls==2&&result.Documents.Count==2&&result.Total==3&&!result.MoreAvailable,"paging retains unique SharePoint and OneDrive results and excludes unsafe URLs");
+            Check(result.Documents[0].Summary=="관악 FP 설계 근거"&&result.Documents[0].Location.Contains("Shared Documents/General")&&result.Documents[0].Modified?.Year==2026,"Microsoft highlights decode to plain text and original location and modified date are retained");
+            var fact=SharePointSearchClient.ToEvidence(result.Documents[0]);Check(fact.Url==result.Documents[0].WebUrl&&fact.Locator.Contains("색인 발췌")&&!fact.Local,"Microsoft index snippets are labelled distinctly from downloaded original text");
+        }
+        Check(SharePointSearchClient.WithinSite("https://tenant.sharepoint.com/sites/project/General/a.docx",options.SiteUrl),"selected site includes documents within its path");
+        Check(!SharePointSearchClient.WithinSite("https://tenant.sharepoint.com/sites/project2/a.docx",options.SiteUrl),"site scope never includes a sibling with a matching text prefix");
+        Check(!SharePointSearchClient.WithinSite("https://other.sharepoint.com/sites/project/a.docx",options.SiteUrl),"site scope never includes a different tenant with the same path");
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>Task.FromResult(Page([Hit(),Hit("sibling","https://tenant.sharepoint.com/sites/project2/a.docx")])))))
+        Check((await client.SearchAsync(new("관악",SiteUrl:options.SiteUrl))).Documents.Count==1,"site scope is enforced locally even if Microsoft returns a result outside the requested path");
+        calls=0;
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>Task.FromResult(++calls==1?Page([Hit()],true,2):new HttpResponseMessage(HttpStatusCode.Forbidden)))))
+        {var result=await client.SearchAsync(new("관악"));Check(result.Documents.Count==1&&result.MoreAvailable&&result.Notices.Single().Contains("일부"),"later-page failure reports partial results instead of claiming completeness");}
+        calls=0;
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>
+        {calls++;var result=calls==1?new HttpResponseMessage(HttpStatusCode.TooManyRequests):Page([Hit()]);if(calls==1)result.Headers.RetryAfter=new(TimeSpan.Zero);return Task.FromResult(result);})))
+        Check((await client.SearchAsync(new("관악"))).Documents.Count==1&&calls==2,"throttling obeys retry-after and retries a bounded number of times");
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized){Content=new StringContent("secret malicious body")}))))
+        {var safe=false;try{await client.SearchAsync(new("관악"));}catch(IOException e){safe=e.Message.Contains("로그인")&&!e.Message.Contains("secret");}Check(safe,"expired-login error gives recovery instruction without echoing credentials or server body");}
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake(async(r,t)=>{await Task.Delay(Timeout.Infinite,t);return Page([]);})))
+        {using var cancel=new CancellationTokenSource(50);var stopped=false;try{await client.SearchAsync(new("관악"),cancel.Token);}catch(OperationCanceledException){stopped=true;}Check(stopped,"search cancellation reaches in-flight HTTP request");}
+        var item=new SharePointDocument("file1","drive1","설계.docx","https://tenant.sharepoint.com/sites/project/설계.docx","project","설계 내용",42,null);calls=0;
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>
+        {
+            calls++;if(calls%2==1){Check(r.Headers.Authorization?.Parameter=="secret","original download authenticates the Graph request");var redirect=new HttpResponseMessage(HttpStatusCode.Found);redirect.Headers.Location=new Uri("https://tenant.sharepoint.com/download?temporary=secret");return Task.FromResult(redirect);}
+            Check(r.Headers.Authorization is null,"preauthenticated Microsoft download never receives the Graph bearer token");return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("original bytes")});
+        })))
+        {
+            var target=Path.Combine(work,"original.docx");await client.DownloadAsync(item,target);Check(File.ReadAllText(target)=="original bytes","selected original document downloads without altering source metadata");
+            var refused=false;try{await client.DownloadAsync(item,target);}catch(IOException){refused=true;}Check(refused&&File.ReadAllText(target)=="original bytes","existing local files are never overwritten or deleted on a failed download");
+        }
+        using(var client=new SharePointSearchClient(_=>Task.FromResult("secret"),new Fake((r,t)=>{var response=new HttpResponseMessage(HttpStatusCode.Found);response.Headers.Location=new Uri("https://evil.test/download");return Task.FromResult(response);})))
+        {var refused=false;try{await client.DownloadAsync(item,Path.Combine(work,"unsafe"));}catch(IOException){refused=true;}Check(refused&&!File.Exists(Path.Combine(work,"unsafe")),"download redirect outside Microsoft storage is rejected before fetching");}
+        using(var client=new SharePointSearchClient(_=>throw new Exception("should not authenticate")))
+        {var refused=false;try{await client.DownloadAsync(item with{Size=SharePointSearchClient.MaximumDownloadBytes+1},Path.Combine(work,"large"));}catch(IOException){refused=true;}Check(refused,"oversized documents are refused before network or token requests");}
+        var configuration=new MicrosoftConnection("4b9c159d-8449-4d50-8780-a6c451f68083","organizations","https://tenant.sharepoint.com/sites/project");configuration.Save();
+        Check(MicrosoftConnection.Load()==configuration,"desktop client and site scope persist separately from public-research keys");
+        Check(configuration.CachePath!=(configuration with{TenantId="a09ce5bc-65e5-426a-a7a2-40936295f076"}).CachePath,"token caches are isolated by client and tenant");
+        var secret=Encoding.UTF8.GetBytes("sample-access-and-refresh-token");var encrypted=MicrosoftSignIn.Protect(secret);Check(!Encoding.UTF8.GetString(encrypted).Contains("sample-access")&&MicrosoftSignIn.Unprotect(encrypted).SequenceEqual(secret),"Windows DPAPI protects token cache and decrypts only for current user");
+        var auth=new MicrosoftSignIn(configuration);Check(await auth.AccountAsync() is null,"new connection starts signed out");
+        var noLogin=false;try{await auth.TokenAsync(CancellationToken.None);}catch(IOException e){noLogin=e.Message.Contains("로그인");}Check(noLogin,"search never opens an implicit sign-in window or falls back to application credentials");
+        File.WriteAllBytes(configuration.CachePath,[1,2,3]);var corrupt=false;try{await auth.AccountAsync();}catch(IOException){corrupt=true;}Check(corrupt,"corrupt or foreign-user token cache fails closed");
+        try{await auth.SignOutAsync();}catch(IOException){}Check(!File.Exists(configuration.CachePath),"logout can clear an unreadable encrypted token cache");
+        var store=new SearchStore(Path.Combine(work,"documents.db"));var sent=0;
+        using(var service=new ResearchService(store,new(),(q,t)=>{sent++;return Task.FromResult<IReadOnlyList<Evidence>>([SharePointSearchClient.ToEvidence(item)]);}))
+        {
+            var local=await service.AskAsync("팀즈 파일 찾아줘",ResearchDomain.Local);Check(sent==0,"local search never sends private queries to Microsoft");
+            var remote=await service.AskAsync("관악 설계 찾아줘",ResearchDomain.SharePoint);Check(sent==1&&remote.Evidence.Count==1&&remote.Answer.Contains(item.WebUrl)&&remote.Notices.Any(n=>n.Contains("색인 발췌")),"explicit Microsoft natural-language search produces original-source citations with snippet caveat");
+        }
+        using(var service=new ResearchService(store,new())){var result=await service.AskAsync("관악",ResearchDomain.SharePoint);Check(result.Evidence.Count==0&&result.Notices.Count>0,"missing Microsoft connection yields an explicit notice rather than invented evidence");}
+        Check(ResearchText.Detect("Teams 관악 설계")!=ResearchDomain.SharePoint,"automatic public research classification never opts into company-document transmission");
+    }
+}
+internal sealed class Fake(Func<HttpRequestMessage,CancellationToken,Task<HttpResponseMessage>> send):HttpMessageHandler
+{protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)=>send(request,token);}

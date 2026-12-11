@@ -17,3 +17,5 @@ seed-*.txt
 updates/
 **/node_modules/
 research-connections.json
+microsoft-connection.json
+microsoft-tokens-*

@@ -69,7 +69,7 @@ internal static class Program
         try
         {
             using var cancellation=new CancellationTokenSource();if(int.TryParse(Arg("--cancel-after-ms"),out var ms))cancellation.CancelAfter(ms);
-            var store=new SearchStore(Path.Combine(DataDirectory,"documents.db"));using var service=new ResearchService(store,ResearchSettings.Load());
+            var store=new SearchStore(Path.Combine(DataDirectory,"documents.db"));using var service=new ResearchService(store,ResearchSettings.Load(),MicrosoftResearch.QueryAsync);
             var domain=Enum.TryParse<ResearchDomain>(Arg("--domain"),true,out var selected)?selected:ResearchDomain.Local;
             var result=service.AskAsync(Arg("--ask")??"",domain,cancellation.Token).GetAwaiter().GetResult();
             if(Arg("--local-ai") is {Length:>0} model){using var ai=new LocalResearchAi();result=result with{Answer=ai.SummarizeAsync(result,model,cancellation.Token).GetAwaiter().GetResult()};}

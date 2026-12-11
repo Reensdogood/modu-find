@@ -10,7 +10,8 @@ public sealed class ResearchService:IDisposable
     private readonly ResearchConfiguration configuration;
     private readonly McpResearchClient mcp=new();
     private readonly PublicSupportClient publicSources=new();
-    public ResearchService(SearchStore store,ResearchConfiguration configuration){this.store=store;this.configuration=configuration;}
+    private readonly Func<string,CancellationToken,Task<IReadOnlyList<Evidence>>>? microsoft;
+    public ResearchService(SearchStore store,ResearchConfiguration configuration,Func<string,CancellationToken,Task<IReadOnlyList<Evidence>>>? microsoft=null){this.store=store;this.configuration=configuration;this.microsoft=microsoft;}
     public async Task<ResearchResult> AskAsync(string question,ResearchDomain domain=ResearchDomain.Auto,CancellationToken token=default)
     {
         if(string.IsNullOrWhiteSpace(question))throw new ArgumentException("질문을 입력하세요.");
@@ -22,6 +23,9 @@ public sealed class ResearchService:IDisposable
             switch(domain)
             {
                 case ResearchDomain.Local:evidence.AddRange(await Task.Run(()=>store.FindEvidence(question),token));break;
+                case ResearchDomain.SharePoint:
+                    if(microsoft is null)notices.Add("Teams·SharePoint 검색을 연결한 뒤 Microsoft 계정으로 로그인하세요.");
+                    else{evidence.AddRange(await microsoft(question,token));notices.Add("Microsoft 검색 색인 발췌입니다. 원문 전체를 읽은 결과는 Teams·SharePoint 화면에서 ‘선택 문서 본문 읽기’로 확인하세요.");}break;
                 case ResearchDomain.Law:await Law(question,evidence,notices,token);break;
                 case ResearchDomain.School:await School(question,evidence,notices,token);break;
                 case ResearchDomain.Statistics:await Statistics(question,evidence,notices,token);break;

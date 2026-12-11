@@ -71,6 +71,8 @@ for framework in assets['project']['frameworks'].values():
                 shutil.copyfile(file,licenses/(dep['name']+'-'+version+'-'+file.name))
 (out/'THIRD_PARTY_NOTICES.txt').write_text('\n'.join(notes),encoding='utf-8-sig')
 shutil.copyfile(root/'README.md',out/'사용설명서.md');shutil.copyfile(root/'LICENSE.txt',out/'LICENSE.txt')
+for guide in ('MICROSOFT.md','RESEARCH.md'):
+    shutil.copyfile(root/guide,out/guide)
 shutil.copyfile(root/'assets/modufind.ico',out/'modufind.ico')
 if not args.no_zip:
     args.release_dir.mkdir(parents=True,exist_ok=True)

@@ -85,7 +85,9 @@ internal sealed class MainForm : Form
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,245));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,125));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,125));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,142));
         header.Controls.Add(new PictureBox{Image=Icon!.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom,Dock=DockStyle.Fill,Margin=new Padding(0,4,10,4),AccessibleName="모두찾아줘 아이콘"},0,0);
         var name=Label("모두찾아줘");name.Font=new Font(Font.FontFamily,18,FontStyle.Bold);header.Controls.Add(name,1,0);
-        var desc=Label("파일명 · 엑셀 시트명 · 문서 본문 검색");desc.ForeColor=muted;desc.AutoEllipsis=true;header.Controls.Add(desc,2,0);
+        var center=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};center.ColumnStyles.Add(new(SizeType.Percent,100));center.ColumnStyles.Add(new(SizeType.Absolute,180));center.RowStyles.Add(new(SizeType.Percent,100));
+        var desc=Label("파일명 · 엑셀 시트명 · 문서 본문 검색");desc.ForeColor=muted;desc.AutoEllipsis=true;center.Controls.Add(desc,0,0);
+        var teams=Button("Teams·SharePoint");teams.AccessibleName="Teams SharePoint 문서 검색";teams.Dock=DockStyle.Fill;teams.Margin=new Padding(0,4,8,4);teams.Click+=(_,_)=>{using var dialog=new SharePointForm(store,query.Text);dialog.ShowDialog(this);};center.Controls.Add(teams,1,0);header.Controls.Add(center,2,0);
         research.Dock=DockStyle.Fill;research.Margin=new Padding(0,4,8,4);research.Click+=(_,_)=>{using var dialog=new ResearchForm(store,query.Text);dialog.ShowDialog(this);};header.Controls.Add(research,3,0);
         documentConvert.Dock=DockStyle.Fill;documentConvert.Margin=new Padding(0,4,8,4);documentConvert.Click+=(_,_)=>OpenConversion();header.Controls.Add(documentConvert,4,0);
         update.Dock=DockStyle.Fill;update.Margin=new Padding(0,4,0,4);update.Click+=async(_,_)=>await OpenUpdates();header.Controls.Add(update,5,0);shell.Controls.Add(header,0,0);

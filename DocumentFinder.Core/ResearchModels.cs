@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace DocumentFinder.Core;
 
-public enum ResearchDomain { Auto,Local,Law,School,Statistics,Support,Dart }
+public enum ResearchDomain { Auto,Local,Law,School,Statistics,Support,Dart,SharePoint }
 public sealed record Evidence(string Id,string Title,string Source,string Url,string Locator,string Text,DateTimeOffset RetrievedAt,bool Local=false);
 public sealed record ResearchResult(string Question,ResearchDomain Domain,IReadOnlyList<Evidence> Evidence,IReadOnlyList<string> Notices,string Answer);
 public sealed record ResearchConfiguration(string LawKey="",string DartKey="",string BizinfoKey="",string LocalModel="",bool UseLocalAi=false);
