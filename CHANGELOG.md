@@ -1,5 +1,14 @@
 # 변경 기록
 
+## 1.5.0 — 2026-12-11
+
+- 회사 문서 검색의 기본 연결을 Workshare 로그인으로 변경했습니다. 직원 PC에서 Entra 앱 ID·비밀키를 입력하지 않습니다.
+- Workshare의 기존 Microsoft 웹 앱 등록·로그인 주소를 재사용합니다. 첫 연결 시 사용자 파일 읽기 위임 동의가 필요할 수 있습니다.
+- 브라우저의 PC 연결 확인, loopback 콜백, state·PKCE 검증과 일회용 코드 교환을 추가했습니다. 서버 비밀키·Microsoft 갱신 토큰은 PC로 보내지 않습니다.
+- 기기 연결은 Windows 사용자별 DPAPI로 저장하고 부모 Workshare 세션 만료·로그아웃·직원 활성 상태·문서 메뉴 권한을 서버에서 확인합니다.
+- 기존 Microsoft 직접 연결 설정은 고급 모드로 유지합니다. 새 설치는 Workshare를 기본으로 사용합니다.
+- 실제 loopback HTTP·동의 실패·취소·다른 서버 전송 차단을 포함해 Microsoft·Workshare 검사 70개를 실행합니다.
+
 ## 1.4.0 — 2026-12-11
 
 - 상단 Teams·SharePoint 화면에서 회사 Microsoft 계정으로 로그인하고 계정 권한 내 Microsoft 365 문서를 검색합니다.

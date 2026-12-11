@@ -6,16 +6,17 @@ using DocumentFinder.Core;
 
 namespace DocumentFinder.App;
 
-internal sealed record MicrosoftConnection(string ClientId="",string TenantId="organizations",string SiteUrl="")
+internal sealed record MicrosoftConnection(string ClientId="",string TenantId="organizations",string SiteUrl="",bool UseWorkshare=false,string WorkshareUrl=WorkshareBridgeClient.DefaultOrigin)
 {
     internal static string SettingsPath=>Path.Combine(Program.DataDirectory,"microsoft-connection.json");
     public static MicrosoftConnection Load()
     {
-        try{return JsonSerializer.Deserialize<MicrosoftConnection>(File.ReadAllText(SettingsPath))??new();}
-        catch(Exception ex) when(ex is IOException or JsonException){return new();}
+        try{return JsonSerializer.Deserialize<MicrosoftConnection>(File.ReadAllText(SettingsPath))??new(UseWorkshare:true);}
+        catch(Exception ex) when(ex is IOException or JsonException){return new(UseWorkshare:true);}
     }
     public MicrosoftConnection Validate()
     {
+        if(UseWorkshare)return this with{WorkshareUrl=WorkshareBridgeClient.ValidateOrigin(WorkshareUrl.Trim()),SiteUrl=SharePointSearchClient.ValidateSiteUrl(SiteUrl.Trim())};
         if(!Guid.TryParse(ClientId,out var client)||client==Guid.Empty)throw new ArgumentException("Microsoft Entra 앱의 애플리케이션(클라이언트) ID를 입력하세요.");
         var tenant=TenantId.Trim();if(!Guid.TryParse(tenant,out _)&&tenant!="organizations"&&!System.Text.RegularExpressions.Regex.IsMatch(tenant,@"^[A-Za-z0-9][A-Za-z0-9.-]+\.[A-Za-z]{2,}$"))throw new ArgumentException("테넌트 ID 또는 조직 도메인을 확인하세요. 여러 회사 계정은 organizations를 사용합니다.");
         return this with{ClientId=client.ToString(),TenantId=tenant,SiteUrl=SharePointSearchClient.ValidateSiteUrl(SiteUrl.Trim())};
@@ -28,7 +29,18 @@ internal sealed record MicrosoftConnection(string ClientId="",string TenantId="o
     public string CachePath=>Path.Combine(Program.DataDirectory,"microsoft-tokens-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ClientId.ToLowerInvariant()+"|"+TenantId.ToLowerInvariant())))[..20]+".bin");
 }
 
-internal sealed class MicrosoftSignIn
+internal interface IMicrosoftSession
+{
+    Task<string?> AccountAsync();
+    Task<string> SignInAsync(CancellationToken token);
+    Task<string> TokenAsync(CancellationToken token);
+    Task SignOutAsync();
+}
+internal static class MicrosoftSessions
+{
+    public static IMicrosoftSession Create(MicrosoftConnection configuration)=>configuration.UseWorkshare?new WorkshareSignIn(configuration):new MicrosoftSignIn(configuration);
+}
+internal sealed class MicrosoftSignIn:IMicrosoftSession
 {
     private static readonly string[] Scopes=["https://graph.microsoft.com/Files.Read.All"];
     private static readonly byte[] Entropy=Encoding.UTF8.GetBytes("ModuFind.Microsoft.v1");

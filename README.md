@@ -6,7 +6,7 @@
 
 파일명·폴더 경로·엑셀 시트명·문서 본문을 함께 검색하고 문서 형식을 변환하는 Windows 프로그램입니다. 문서 변환은 [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee)의 공식 2.4.1 CLI와 같은 엔진을 사용합니다. 내 PC 문서 검색과 변환은 PC 안에서 처리합니다.
 
-**1.4.0:** Microsoft 로그인과 **Teams·SharePoint 문서 검색**을 추가했습니다. 업무용 OneDrive를 함께 검색하고, 선택한 원본을 PC에서 읽어 근거 답변과 로컬 AI 요약에 사용할 수 있습니다. 처음 한 번 회사 Microsoft 앱 등록이 필요합니다. [Microsoft 연결 안내](MICROSOFT.md)를 참고하세요.
+**1.5.0:** **Workshare 로그인**으로 회사의 Microsoft 연결을 사용합니다. 직원이 앱 ID·테넌트 ID를 입력하지 않아도 Teams·SharePoint·업무용 OneDrive 문서를 검색할 수 있습니다. 회사 비밀키와 Microsoft 갱신 토큰은 Workshare 서버에 보관합니다. [회사 문서 연결 안내](MICROSOFT.md)를 참고하세요.
 
 1.3.0의 kordoc 구조 파싱, 자연어 원문 근거 답변, 법령·학교·통계·기업지원·공시 조회, 로컬 Ollama 요약, 북마크·태그·문서 비교·변경 자동 반영도 제공합니다. [자연어 근거 검색 안내](RESEARCH.md)
 

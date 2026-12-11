@@ -87,6 +87,59 @@ internal static class Checks
         }
         using(var service=new ResearchService(store,new())){var result=await service.AskAsync("관악",ResearchDomain.SharePoint);Check(result.Evidence.Count==0&&result.Notices.Count>0,"missing Microsoft connection yields an explicit notice rather than invented evidence");}
         Check(ResearchText.Detect("Teams 관악 설계")!=ResearchDomain.SharePoint,"automatic public research classification never opts into company-document transmission");
+        await WorkshareChecks(work);
+    }
+    static async Task WorkshareChecks(string work)
+    {
+        Check(WorkshareBridgeClient.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")=="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","Workshare pairing uses the standard S256 PKCE challenge");
+        foreach(var bad in new[]{"http://work.example.test","https://user@work.example.test","https://work.example.test/path","https://work.example.test/?secret=1","https://work.example.test:8443"})
+        {var rejected=false;try{WorkshareBridgeClient.ValidateOrigin(bad);}catch(ArgumentException){rejected=true;}Check(rejected,"Workshare connection rejects untrusted URL shape");}
+        var expectedToken=new string('x',64);Task? browser=null;var exchanges=0;
+        using(var bridge=new WorkshareBridgeClient("https://work.example.test",new Fake(async(r,t)=>
+        {
+            Check(r.RequestUri!.AbsoluteUri=="https://work.example.test/api/modufind/connection","pairing and authenticated operations use the configured Workshare origin only");
+            using var request=JsonDocument.Parse(await r.Content!.ReadAsStringAsync(t));var action=request.RootElement.GetProperty("action").GetString();
+            if(action=="exchange")
+            {
+                exchanges++;Check(r.Headers.Authorization is null&&request.RootElement.GetProperty("code").GetString()==new string('a',43)&&request.RootElement.GetProperty("verifier").GetString()!.Length>=43,"desktop exchanges a callback code with its secret verifier; no company secret is sent");
+                return Json(new{token=expectedToken,expiresAt=DateTimeOffset.UtcNow.AddHours(2),profile=new{userId="user1",email="employee@example.test",displayName="Employee"}});
+            }
+            Check(r.Headers.Authorization?.Parameter==expectedToken,"desktop device token is sent in the authorization header, never URL parameters");
+            return action=="token"?Json(new{accessToken="delegated-user-token",expiresAt=DateTimeOffset.UtcNow.AddMinutes(30)}):action=="logout"?Json(new{revoked=true}):Json(new{profile=new{userId="user1"}});
+        })))
+        {
+            var session=await bridge.SignInAsync(uri=>
+            {
+                var query=uri.Query.TrimStart('?').Split('&').Select(p=>p.Split('=',2)).ToDictionary(p=>p[0],p=>Uri.UnescapeDataString(p[1]));
+                Check(uri.Host=="work.example.test"&&query["code_challenge"].Length==43,"browser authorization carries a challenge and random state, never a server credential");
+                browser=Task.Run(async()=>
+                {
+                    using var http=new HttpClient();var invalid=await http.GetAsync(query["redirect_uri"]+"?state="+new string('z',43)+"&code="+new string('a',43));
+                    Check(invalid.StatusCode==HttpStatusCode.BadRequest,"loopback rejects mismatched state without completing the sign-in");
+                    var valid=await http.GetAsync(query["redirect_uri"]+"?state="+query["state"]+"&code="+new string('a',43));Check(valid.IsSuccessStatusCode,"real loopback HTTP callback accepts the matching state and one-time code");
+                });return Task.CompletedTask;
+            });
+            await browser!;Check(exchanges==1&&session.Email=="employee@example.test","successful Workshare pairing retains the authenticated employee profile");
+            await bridge.CheckAsync(session,CancellationToken.None);Check((await bridge.AccessAsync(session,CancellationToken.None)).AccessToken=="delegated-user-token","document access uses the delegated user token returned by Workshare");
+            await bridge.SignOutAsync(session,CancellationToken.None);
+            var refused=false;try{await bridge.AccessAsync(session with{Origin="https://other.example.test"},CancellationToken.None);}catch(IOException){refused=true;}Check(refused,"a saved device token is never forwarded to a different Workshare server");
+            var wrapper=new WorkshareSignIn(new(UseWorkshare:true,WorkshareUrl:bridge.Origin));wrapper.Save(session);Check(wrapper.Load()==session,"Workshare profile and device session round trip through Windows DPAPI");
+            var cache=Directory.GetFiles(work,"workshare-session-*.bin").Single();Check(!Encoding.UTF8.GetString(File.ReadAllBytes(cache)).Contains(expectedToken),"saved Workshare credentials are encrypted rather than included as readable configuration");
+        }
+        using(var bridge=new WorkshareBridgeClient("https://work.example.test",new Fake((r,t)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)))))
+        {
+            var friendly=false;try{await bridge.CheckAsync(new(bridge.Origin,expectedToken,DateTimeOffset.UtcNow.AddHours(1),"user1","employee@example.test","Employee"),CancellationToken.None);}catch(IOException e){friendly=e.Message.Contains("업데이트");}Check(friendly,"older Workshare servers show an actionable upgrade instruction");
+            using var cancelled=new CancellationTokenSource();cancelled.Cancel();var stopped=false;try{await bridge.SignInAsync(_=>throw new Exception("must not open browser"),token:cancelled.Token);}catch(OperationCanceledException){stopped=true;}Check(stopped,"cancelled sign-in does not launch a browser");
+        }
+        using(var bridge=new WorkshareBridgeClient("https://work.example.test",new Fake((r,t)=>throw new Exception("must not exchange a failed grant"))))
+        {
+            Task? returned=null;var notified=false;
+            try{await bridge.SignInAsync(uri=>{var q=uri.Query.TrimStart('?').Split('&').Select(p=>p.Split('=',2)).ToDictionary(p=>p[0],p=>Uri.UnescapeDataString(p[1]));returned=Task.Run(async()=>{using var http=new HttpClient();await http.GetAsync(q["redirect_uri"]+"?state="+q["state"]+"&error=connection_failed");});return Task.CompletedTask;});}
+            catch(IOException e){notified=e.Message.Contains("관리자 동의");}await returned!;Check(notified,"denied Microsoft consent returns an immediate actionable error instead of waiting for timeout");
+            using var cancelled=new CancellationTokenSource();var stopped=false;try{await bridge.SignInAsync(_=>{cancelled.CancelAfter(60);return Task.CompletedTask;},token:cancelled.Token);}catch(OperationCanceledException){stopped=true;}Check(stopped,"in-flight Workshare sign-in cancellation closes its loopback listener");
+        }
+        File.Delete(MicrosoftConnection.SettingsPath);Check(MicrosoftConnection.Load().UseWorkshare,"new installations use Workshare login without requiring a client ID");
+        File.WriteAllText(MicrosoftConnection.SettingsPath,"{\"ClientId\":\"4b9c159d-8449-4d50-8780-a6c451f68083\",\"TenantId\":\"organizations\",\"SiteUrl\":\"\"}");Check(!MicrosoftConnection.Load().UseWorkshare,"existing direct Microsoft configurations preserve their connection mode");
     }
 }
 internal sealed class Fake(Func<HttpRequestMessage,CancellationToken,Task<HttpResponseMessage>> send):HttpMessageHandler

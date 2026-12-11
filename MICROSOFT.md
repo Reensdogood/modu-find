@@ -1,10 +1,23 @@
 # Teams·SharePoint 문서 검색
 
-모두찾아줘 1.4.0부터 상단 **Teams·SharePoint**를 누르면 회사·학교 Microsoft 365 문서를 검색할 수 있습니다. 기본 PC 검색은 기존 로컬 색인을 사용하며, Microsoft 검색은 이 화면에서 명시적으로 실행합니다.
+상단 **Teams·SharePoint**를 누르면 회사·학교 Microsoft 365 문서를 검색할 수 있습니다. 기본 PC 검색은 기존 로컬 색인을 사용하며, Microsoft 검색은 이 화면에서 명시적으로 실행합니다.
 
-## 처음 한 번 연결
+## Workshare 로그인 — 1.5.0 기본 연결
 
-Microsoft Entra에 **모두찾아줘용 모바일/데스크톱 앱 등록**이 필요합니다. 일반 사용자는 회사 관리자가 제공한 클라이언트 ID와 테넌트 ID를 입력하면 됩니다. 개인 Microsoft 계정과 중국·미국 정부 전용 클라우드는 이 버전의 대상이 아닙니다.
+1. **Teams·SharePoint → Workshare 로그인**을 누릅니다. 기본 서버는 `https://work.funnet.kr`입니다.
+2. 브라우저에서 Workshare에 로그인하고 표시된 계정을 확인한 뒤 **이 PC의 모두찾아줘 연결**을 누릅니다.
+3. 처음 연결할 때는 Microsoft 계정 확인과 `Files.Read.All` 위임 권한 동의가 표시될 수 있습니다. 회사 정책에서 차단하면 관리자가 동의를 완료해야 합니다.
+4. 연결 후 앱으로 돌아가 검색합니다. 직원은 앱 ID·테넌트 ID·회사 비밀키를 입력하지 않습니다.
+
+Workshare 서버는 기존 Microsoft 웹 앱 등록과 서버 설정을 사용합니다. 별도 데스크톱 Entra 앱 등록이 필요하지 않습니다. 서버 비밀키와 Microsoft 갱신 토큰은 서버에서 암호화해 보관합니다. PC에는 해당 직원의 위임 액세스 토큰과 Workshare 기기 연결만 전달합니다. 회사 전체 애플리케이션 토큰은 사용하지 않습니다.
+
+기기 연결은 부모 Workshare 세션 만료 시간(현재 12시간)을 넘지 않습니다. 앱은 문서 인증을 요청할 때마다 Workshare에서 세션·직원 상태·문서 메뉴 권한을 확인합니다. Workshare 웹에서 로그아웃하면 그 세션에 연결된 기기의 다음 인증 확인이 거절됩니다. 앱 로그아웃은 해당 기기 연결을 취소하고 로컬 암호화 파일을 지웁니다. 이미 발급된 Microsoft 액세스 토큰의 수명은 Microsoft 정책을 따릅니다.
+
+다른 회사 Workshare는 **연결 설정**에서 HTTPS 서버 주소를 변경합니다. 기존 1.4.0의 직접 연결 설정은 유지되므로 Workshare를 사용하려면 연결 방식을 **Workshare 로그인 (회사 기본)**으로 바꿉니다. 서버가 연결 기능을 지원하지 않으면 서버 업데이트 안내를 표시합니다. [Workshare 서버 설정·검증](https://github.com/Reensdogood/workshare/blob/main/docs/modufind-connection.md)
+
+## Microsoft 직접 연결 — 고급 모드
+
+Workshare를 사용하지 않고 직접 연결할 때만 Microsoft Entra의 **모바일/데스크톱 앱 등록**이 필요합니다. 연결 설정에서 **Microsoft 직접 연결 (고급)**을 선택합니다. 개인 Microsoft 계정과 중국·미국 정부 전용 클라우드는 이 버전의 대상이 아닙니다.
 
 1. [Microsoft Entra 앱 등록](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) → **새 등록** → 이름 `모두찾아줘`.
 2. 회사 내부 사용은 **이 조직 디렉터리의 계정만**을 선택합니다.
@@ -16,7 +29,7 @@ Microsoft Entra에 **모두찾아줘용 모바일/데스크톱 앱 등록**이 �
 
 다른 회사에서도 쓰는 공용 배포자는 별도 다중 테넌트 앱 등록·동의 및 필요한 게시자 확인 절차를 운영할 수 있습니다. 저장소와 일반 설치 파일에는 특정 회사의 앱 등록 ID를 기본값으로 넣지 않습니다.
 
-Workshare는 서버 비밀키를 이용한 Graph 애플리케이션 인증과 웹 로그인을 사용합니다. 모두찾아줘에서는 로그인한 사용자의 위임 권한을 씁니다. Workshare의 비밀키·토큰·브라우저 쿠키를 가져오지 않습니다. 기존 등록을 재사용하려면 관리자가 데스크톱 플랫폼과 Files.Read.All **위임 권한**을 추가해야 합니다. 운영 앱과 분리된 전용 등록을 권장합니다.
+이 직접 연결 모드는 사용자 위임 권한과 MSAL 시스템 브라우저를 사용합니다. Workshare의 서버 비밀키·브라우저 쿠키를 가져오지 않습니다. Workshare 연동 모드는 위 절차에 따릅니다.
 
 ## 사용
 
@@ -34,7 +47,7 @@ Teams 표준 채널 파일은 팀의 SharePoint 사이트, 비공개·공유 채
 
 검색 결과와 내려받은 본문은 이 창의 메모리에 두며 PC 검색 DB에 자동 등록하지 않습니다. Markdown 저장을 누르면 사용자가 선택한 파일에 근거가 저장됩니다. 기본 PC 검색이나 자동 공공 분류는 Microsoft 문서 조회를 자동 실행하지 않습니다. 회사 문서를 공공 MCP·외부 AI로 보내지 않습니다.
 
-설정은 기존 데이터 폴더의 `microsoft-connection.json`, 토큰은 클라이언트·테넌트별 `microsoft-tokens-*.bin`에 저장합니다. 토큰은 Windows CurrentUser DPAPI로 암호화하며 공개 저장소·설치 파일·로그에 넣지 않습니다. **로그아웃**은 해당 연결의 앱 토큰을 지웁니다. 브라우저 Microsoft 로그인과 조직에서 발급한 동의는 별도로 유지됩니다.
+설정은 기존 데이터 폴더의 `microsoft-connection.json`, 직접 연결 토큰은 클라이언트·테넌트별 `microsoft-tokens-*.bin`, Workshare 기기 연결은 서버별 `workshare-session-*.bin`에 저장합니다. 토큰은 Windows CurrentUser DPAPI로 암호화하며 공개 저장소·설치 파일·로그에 넣지 않습니다. **로그아웃**은 해당 연결의 앱 토큰을 지웁니다. 브라우저 Microsoft 로그인과 조직에서 발급한 동의는 별도로 유지됩니다.
 
 ## 개발 근거와 검증
 

@@ -1,5 +1,16 @@
 # 모두찾아줘 검증
 
+## 1.5.0 · Workshare 회사 로그인 연결
+
+검증일: 2026-12-11. 합성 사용자·합성 토큰·임시 PC 데이터로 Microsoft·Workshare 검사 70개 통과.
+
+- 실제 loopback HTTP에 잘못된 state와 올바른 state를 보내고 일회용 코드·verifier 교환을 확인했습니다. Microsoft 동의 실패는 즉시 안내하며 취소 시 브라우저·서버 인증을 추가 실행하지 않습니다.
+- 기기 토큰은 URL에 넣지 않고 지정한 Workshare HTTPS 서버에만 보냅니다. 저장값은 Windows DPAPI로 암호화합니다. 기존 직접 Microsoft 설정은 유지하고 신규 설치만 Workshare를 기본으로 선택합니다.
+- Workshare 서버의 정책 검사 5개와 기존 기능을 포함한 57개 검사, TypeScript 및 production build를 통과했습니다. 별도 임시 PostgreSQL DB에서 실제 코드 교환 SQL의 일회성·PKCE·세션 취소·비활성·삭제 직원 차단 7개를 확인했습니다.
+- 회사 비밀키·Microsoft 갱신 토큰을 PC로 배포하지 않습니다. 사용자의 위임 토큰만 사용하며 회사 전체 애플리케이션 인증으로 대체하지 않습니다.
+- 실제 Microsoft 동의와 회사 문서 검색은 사용자 연결 확인 후 별도로 검증해야 합니다.
+- Workshare 서버 d5d4235와 DB 052를 운영 반영했습니다. 백업·이전 이미지 태그를 보존하고 웹 서비스만 교체했습니다. 실제 연결 API의 무인증 요청은 401로 거절되며 DB·웹 생존 확인은 정상입니다. KMS·Classroom·작업기 컨테이너는 교체되지 않았습니다.
+
 ## 1.4.0 · Microsoft 로그인과 Teams·SharePoint 문서 검색
 
 검증일: 2026-12-11. 임시 데이터와 합성 Graph 응답을 사용하며 실제 회사 문서·토큰을 테스트에 넣지 않음.
