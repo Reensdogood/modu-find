@@ -9,6 +9,7 @@ namespace DocumentFinder.Core;
 
 public sealed record WorkshareSession(string Origin,string Token,DateTimeOffset ExpiresAt,string UserId,string Email,string DisplayName);
 public sealed record WorkshareAccess(string AccessToken,DateTimeOffset ExpiresAt);
+public sealed class WorkshareReconnectException(string message):IOException(message);
 public sealed class WorkshareBridgeClient:IDisposable
 {
     public const string DefaultOrigin="https://work.funnet.kr";
@@ -42,7 +43,7 @@ public sealed class WorkshareBridgeClient:IDisposable
             if(!System.Text.RegularExpressions.Regex.IsMatch(session.Token,"^[A-Za-z0-9_-]{64}$")||session.ExpiresAt<=DateTimeOffset.UtcNow||session.UserId.Length==0)throw new IOException("Workshare 연결 응답을 확인하지 못했습니다.");
             return session;
         }
-        catch(OperationCanceledException) when(!token.IsCancellationRequested){throw new IOException("Workshare 연결 대기 시간이 끝났습니다. 로그인을 다시 누르세요.");}
+        catch(OperationCanceledException) when(timeout.IsCancellationRequested&&!token.IsCancellationRequested){throw new IOException("Workshare 연결 대기 시간이 끝났습니다. 로그인을 다시 누른 뒤 브라우저의 ‘연결 완료하기’를 눌러 주세요. 탭을 닫았다면 앱의 ‘중지’로 취소할 수 있습니다.");}
         finally{listener.Stop();}
     }
     internal static async Task<string> WaitForCallbackAsync(TcpListener listener,string state,CancellationToken token)
@@ -54,26 +55,28 @@ public sealed class WorkshareBridgeClient:IDisposable
             {
                 using var reader=new StreamReader(stream,Encoding.ASCII,false,1024,leaveOpen:true);var request=await reader.ReadLineAsync(deadline.Token);var bytes=request?.Length??0;string? header;
                 while(!string.IsNullOrEmpty(header=await reader.ReadLineAsync(deadline.Token))){bytes+=header.Length;if(bytes>8192)throw new IOException("invalid_callback");}
-                var parts=request?.Split(' ');var code="";var matches=false;var failed=false;
+                var parts=request?.Split(' ');var code="";var matches=false;var failed=false;var cancelled=false;
                 if(parts is {Length:3}&&parts[0]=="GET"&&parts[1].StartsWith("/modufind/callback/?",StringComparison.Ordinal)&&parts[1].Length<2048)
                 {
                     var uri=new Uri("http://127.0.0.1"+parts[1]);var query=uri.Query.TrimStart('?').Split('&').Select(p=>p.Split('=',2)).Where(p=>p.Length==2).GroupBy(p=>p[0]).ToDictionary(g=>g.Key,g=>Uri.UnescapeDataString(g.First()[1]));
                     matches=query.TryGetValue("state",out var candidate)&&candidate.Length==state.Length&&CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate),Encoding.ASCII.GetBytes(state));
                     if(matches&&query.TryGetValue("code",out var supplied)&&System.Text.RegularExpressions.Regex.IsMatch(supplied,"^[A-Za-z0-9_-]{43}$"))code=supplied;
                     failed=matches&&query.TryGetValue("error",out var error)&&error=="connection_failed";
+                    cancelled=matches&&query.TryGetValue("error",out var cancellation)&&cancellation=="cancelled";
                 }
-                var ok=matches&&(code.Length>0||failed);var content=Encoding.UTF8.GetBytes(ok?"<!doctype html><meta charset=utf-8><title>모두찾아줘 연결</title><p>Workshare 확인을 마쳤습니다. 모두찾아줘로 돌아가 연결 완료 여부를 확인하세요.</p>":"Invalid connection request.");
+                var ok=matches&&(code.Length>0||failed||cancelled);var content=Encoding.UTF8.GetBytes(ok?cancelled?"<!doctype html><meta charset=utf-8><title>모두찾아줘 연결 취소</title><p>연결을 취소했습니다. 이 탭을 닫고 모두찾아줘로 돌아가세요.</p>":"<!doctype html><meta charset=utf-8><title>모두찾아줘 연결</title><p>Workshare 확인을 마쳤습니다. 모두찾아줘로 돌아가 연결 완료 여부를 확인하세요.</p>":"Invalid connection request.");
                 await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(ok?"200 OK":"400 Bad Request")}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {content.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"),deadline.Token);await stream.WriteAsync(content,deadline.Token);
+                if(cancelled)throw new OperationCanceledException("Workshare 연결을 취소했습니다.",token);
                 if(ok)return code;
             }
-            catch(Exception e) when(e is IOException or OperationCanceledException&&!token.IsCancellationRequested){/* Ignore unrelated or incomplete local requests. */}
+            catch(Exception e) when(e is IOException or OperationCanceledException&&!token.IsCancellationRequested&&deadline.IsCancellationRequested){/* Ignore unrelated or incomplete local requests. */}
         }
     }
     public async Task<WorkshareAccess> AccessAsync(WorkshareSession session,CancellationToken token)
     {
         ValidateSession(session);using var response=await CallAsync(new{action="token"},session.Token,token);var root=response.RootElement;
         var access=new WorkshareAccess(root.GetProperty("accessToken").GetString()??"",root.GetProperty("expiresAt").GetDateTimeOffset());
-        if(access.AccessToken.Length==0||access.ExpiresAt<=DateTimeOffset.UtcNow)throw new IOException("Microsoft 문서 읽기 인증이 만료되었습니다. Workshare 로그인을 다시 누르세요.");return access;
+        if(access.AccessToken.Length==0||access.ExpiresAt<=DateTimeOffset.UtcNow)throw new WorkshareReconnectException("Microsoft 문서 읽기 인증이 만료되었습니다. Workshare 로그인을 다시 누르세요.");return access;
     }
     public async Task CheckAsync(WorkshareSession session,CancellationToken token)
     {
@@ -93,7 +96,8 @@ public sealed class WorkshareBridgeClient:IDisposable
         using var request=new HttpRequestMessage(HttpMethod.Post,Origin+"/api/modufind/connection");request.Content=new StringContent(JsonSerializer.Serialize(body,Json),Encoding.UTF8,"application/json");
         if(credential is not null)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",credential);
         using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
-        if(!response.IsSuccessStatusCode)throw new IOException(response.StatusCode switch{HttpStatusCode.NotFound=>"Workshare 서버에 모두찾아줘 연결 기능을 먼저 업데이트해야 합니다.",HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden=>"Workshare 연결이 만료되었거나 문서 권한이 없습니다. Workshare 로그인을 다시 누르세요.",_=>"Workshare 연결에 실패했습니다. 서버 상태와 네트워크를 확인하세요."});
+        if(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)throw new WorkshareReconnectException("Workshare 연결이 만료되었거나 문서 권한이 없습니다. Workshare 로그인을 다시 누르세요.");
+        if(!response.IsSuccessStatusCode)throw new IOException(response.StatusCode==HttpStatusCode.NotFound?"Workshare 서버에 모두찾아줘 연결 기능을 먼저 업데이트해야 합니다.":"Workshare 연결에 실패했습니다. 서버 상태와 네트워크를 확인하세요.");
         await using var stream=await response.Content.ReadAsStreamAsync(token);using var output=new MemoryStream();var buffer=new byte[8192];int count;
         while((count=await stream.ReadAsync(buffer,token))>0){if(output.Length+count>128*1024)throw new IOException("Workshare 연결 응답이 너무 큽니다.");output.Write(buffer,0,count);}return JsonDocument.Parse(output.ToArray());
     }
